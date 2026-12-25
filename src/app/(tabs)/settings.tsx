@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AppVersion from '../../components/AppVersion';
 import { router, useFocusEffect } from 'expo-router';
@@ -13,6 +13,7 @@ import { RestGroup, Settings } from '../../engine/types';
 import { loadSettings, updateSettings } from '../../storage';
 import { pickBackup, shareBackup } from '../../backup';
 import { waveLifts } from '../../engine/wave';
+import { PRIVACY_URL, SUPPORT_URL } from '../../links';
 
 export default function SettingsScreen() {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -257,6 +258,18 @@ export default function SettingsScreen() {
           <Button title="1 rep max calculator" kind="plain" onPress={() => router.push('/one-rm')} />
           <Button title="Why this works" kind="plain" onPress={() => router.push('/science')} />
         </View>
+
+        <Card style={{ marginTop: 14 }}>
+          <Text style={styles.h2}>Help and privacy</Text>
+          <Muted style={{ marginVertical: 8 }}>
+            This app gives general fitness information, not medical advice. Check with your doctor before starting a new program, or if
+            something hurts.
+          </Muted>
+          <View style={{ gap: 8 }}>
+            <Button title="Privacy policy" kind="plain" onPress={() => Linking.openURL(PRIVACY_URL)} />
+            <Button title="Get help" kind="plain" onPress={() => Linking.openURL(SUPPORT_URL)} />
+          </View>
+        </Card>
         <AppVersion />
       </ScrollView>
     </SafeAreaView>

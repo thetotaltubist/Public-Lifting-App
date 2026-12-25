@@ -118,7 +118,7 @@ export const PROGRAMS: Program[] = [
   {
     id: 'ppl',
     name: 'Push / Pull / Legs',
-    short: 'Your original split',
+    short: 'Push, pull and leg days, each twice',
     days: ['push-a', 'pull-a', 'legs-a', 'push-b', 'pull-b', 'legs-b'],
     fits: [5, 6],
     ideal: [6],
