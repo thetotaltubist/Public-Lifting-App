@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { type ComponentRef, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Text, useColorScheme, View } from 'react-native';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { DAY_MS } from '../engine/volume';
@@ -33,6 +33,15 @@ export default function WeightChart({ weights, unit }: { weights: { date: string
   const [days, setDays] = useState(30);
   const [width, setWidth] = useState(0);
   const [active, setActive] = useState<number | null>(null);
+  const plot = useRef<ComponentRef<typeof View>>(null);
+
+  // onLayout's first call sometimes never arrives, which left the chart
+  // blank. So the width is also read as soon as the chart is on screen.
+  useLayoutEffect(() => {
+    plot.current?.measure((_x, _y, w) => {
+      if (w > 0) setWidth(w);
+    });
+  }, []);
 
   const convert = (lb: number) => (unit === 'kg' ? lb / 2.20462 : lb);
 
@@ -127,6 +136,7 @@ export default function WeightChart({ weights, unit }: { weights: { date: string
       </View>
 
       <View
+        ref={plot}
         pointerEvents="box-only"
         // Holds its space from the first frame, before the width is known
         style={{ minHeight: HEIGHT }}
