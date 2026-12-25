@@ -128,6 +128,8 @@ export default function WeightChart({ weights, unit }: { weights: { date: string
 
       <View
         pointerEvents="box-only"
+        // Holds its space from the first frame, before the width is known
+        style={{ minHeight: HEIGHT }}
         onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}

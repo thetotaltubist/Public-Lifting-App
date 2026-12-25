@@ -87,7 +87,7 @@ export default function NewBlockScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
             <Text style={[styles.h2, { flex: 1 }]}>{p.name}</Text>
             {f.fit === 'best' && <Badge label="Best fit" />}
-            {f.fit !== 'best' && p.id === current && <Badge label="Current" />}
+            {!first && f.fit !== 'best' && p.id === current && <Badge label="Current" />}
           </View>
           <Muted>
             {p.short} · {p.fits[0] === p.fits[1] ? p.fits[0] : `${p.fits[0]}-${p.fits[1]}`} days
