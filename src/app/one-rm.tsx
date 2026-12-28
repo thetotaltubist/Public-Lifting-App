@@ -56,7 +56,7 @@ export default function OneRmScreen() {
     .sort((a, b) => b.best - a.best);
 
   return (
-    <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Muted style={{ marginBottom: 14 }}>
         Enter a set you did close to failure. The app estimates the most you could lift once, so you never have to test it.
       </Muted>

@@ -48,7 +48,7 @@ export default function NewExerciseScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       {params.slot && <Muted style={{ marginBottom: 12 }}>This will replace {exercise(params.slot).name}.</Muted>}
       <Card>
         <Text style={styles.h2}>Name</Text>
