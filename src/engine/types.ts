@@ -57,6 +57,7 @@ export type LoggedExercise = {
   shoulderPain?: number | null; // older logs, before pain covered any joint or muscle
   trainingMax?: number; // lb, wave main lifts only (Strength + Size, Strength Waves)
   waveWeek?: number; // 0-3, wave main lifts only
+  buildUp?: boolean; // first time on a wave main lift without a known max: sets of 5 going up (buildup.ts)
   warmUpsDone?: number[]; // warm-up sets checked off during the workout, by index; not saved with the session
 };
 
@@ -98,4 +99,5 @@ export type Settings = {
   // Training maxes you typed in, per exercise id (lb). Wave lifts start from
   // these and progress from your logged sets after setAt.
   trainingMaxes?: Record<string, { lb: number; setAt: string }>;
+  buildUp?: boolean; // tapped "I don't know my max", so the home screen stops asking for one
 };

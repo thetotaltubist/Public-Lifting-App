@@ -72,9 +72,11 @@ export function targetFor(muscle: Muscle, settings: Settings, blockWeek: number,
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
-// A set counts once it's checked off with at least one rep
+// A set counts once it's checked off with at least one rep. When you're
+// building up to a top set, the easy sets on the way (4 or more reps left)
+// are warm-ups and don't count.
 export function hardSets(ex: LoggedExercise) {
-  return ex.sets.filter((s) => s.done && (s.reps ?? 0) > 0).length;
+  return ex.sets.filter((s) => s.done && (s.reps ?? 0) > 0 && !(ex.buildUp && (s.rir ?? 0) >= 4)).length;
 }
 
 export function creditFor(exerciseId: string, sets: number): Partial<Record<Muscle, number>> {

@@ -49,6 +49,15 @@ export default function TrainingMaxScreen() {
     const fresh = fromTyped(l.exerciseId);
     return { ...l, week: now.week, current: now.trainingMax, fresh, tm: fresh ?? now.trainingMax };
   });
+  const missing = lifts.some((l) => l.current == null);
+
+  // No max to type in: the first workout for each lift builds up to one
+  async function buildUp() {
+    await updateSettings({ buildUp: true });
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  }
+
   const changed = lifts.filter((l) => l.fresh != null);
 
   async function save() {
@@ -149,11 +158,21 @@ export default function TrainingMaxScreen() {
                 </Muted>
               </View>
             ) : (
-              <Muted style={{ marginTop: 8 }}>Enter a number to see the whole cycle, or log your first session and the app sets it.</Muted>
+              <Muted style={{ marginTop: 8 }}>Enter a number to see the whole cycle, or build up to it in your first workout.</Muted>
             )}
           </Card>
         );
       })}
+
+      {missing && (
+        <Card>
+          <Text style={styles.h2}>Don&apos;t know your max?</Text>
+          <Muted style={{ marginVertical: 8 }}>
+            Leave a lift blank and your first workout for it builds you up in sets of 5 to a starting weight. The app works out the rest.
+          </Muted>
+          <Button title="I don't know my max" kind="plain" onPress={buildUp} />
+        </Card>
+      )}
 
       {lifts.length === 0 && (
         <Card>

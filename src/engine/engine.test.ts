@@ -7,13 +7,14 @@ import { PROGRAMS, suggestPrograms, withGoalReps } from './programs';
 import { estimate1RM, weightForReps } from './oneRm';
 import { suggest } from './progression';
 import { weeklyRecap } from './recap';
-import { rollingVolume, targetFor, weeklyTarget } from './volume';
+import { hardSets, rollingVolume, targetFor, weeklyTarget } from './volume';
 import { estimateMinutes, formatClock, restSeconds } from './rest';
 import { HealthData, proteinTarget, shortNightStreak, weightTrend } from './health';
 import { backupFileName, makeBackup, readBackup } from './backup';
-import { Session, Settings } from './types';
+import { LoggedExercise, Session, Settings } from './types';
 import { cycleFor, trainingMaxFrom1RM } from './wave';
 import { warmUpSets } from './warmup';
+import { buildUpFinished, updateBuildUp } from './buildup';
 
 const DAY = 24 * 60 * 60 * 1000;
 const start = new Date('2026-11-01T17:00:00Z');
@@ -548,7 +549,9 @@ test('Strength + Size waves the main lift and raises the training max after a go
     assert.ok(plan.day.id.startsWith('ss-'));
     for (const e of plan.exercises) assert.equal(e.catchUpSets, 0);
     const main = plan.exercises[0];
-    assert.equal(main.setPlan?.length, 3);
+    // A lift with no max yet builds up to one the first time
+    if (main.buildUp) assert.equal(main.waveWeek, 0);
+    else assert.equal(main.setPlan?.length, 3);
     if (plan.day.id === 'ss-squat') {
       tms.push(main.trainingMax!);
       weeks.push(main.waveWeek!);
@@ -608,7 +611,8 @@ test('Strength + Size holds the training max when a heavy set comes up short', (
 test('Strength + Size asks for a starting weight the first time', () => {
   const plan = planNext([], withProgram('strength-size', 'strength', 4), at(0));
   const main = plan.exercises[0];
-  assert.equal(main.suggestion.weight, null);
+  assert.equal(main.buildUp, true);
+  assert.equal(main.suggestion.weight, 45); // the empty bar
   assert.equal(main.trainingMax, undefined);
   assert.ok(main.suggestion.why.startsWith('First time'));
 });
@@ -777,4 +781,88 @@ test('Strength Waves can pair each main lift with 5 sets of 10 of its partner li
   const benchDay = planNext([logged], { ...s, nextDayOverride: 'swp-bench' }, at(2));
   assert.equal(benchDay.exercises[0].trainingMax, 200);
   assert.equal(benchDay.exercises[1].exerciseId, 'barbell-ohp');
+});
+
+// ---------- Building up on day one, without a known max ----------
+
+const blankSets = (n: number, weight: number | null = null) => Array.from({ length: n }, () => ({ weight, reps: null, rir: null, done: false }));
+
+// Checks off the last set of the first exercise with these reps left
+function checkSet(list: LoggedExercise[], planned: Parameters<typeof updateBuildUp>[1], rir: number, reps = 5) {
+  const j = list[0].sets.length - 1;
+  const ex = { ...list[0], sets: list[0].sets.map((s, k) => (k === j ? { ...s, reps, rir, done: true } : s)) };
+  return updateBuildUp([ex, ...list.slice(1)], planned, 0);
+}
+
+test('building up adds weight until a top set, then fills in the sets of 10', () => {
+  const s = { ...withProgram('strength-size', 'strength', 4), nextDayOverride: 'ss-bench' };
+  const plan = planNext([], s, at(0));
+  let list: LoggedExercise[] = [
+    { exerciseId: 'barbell-bench', buildUp: true, waveWeek: 0, sets: blankSets(1, 45) },
+    { exerciseId: 'barbell-bench', sets: blankSets(5) },
+    { exerciseId: 'chest-supported-row', sets: blankSets(4) },
+  ];
+  list = checkSet(list, plan.exercises, 4);
+  assert.equal(list[0].sets.at(-1)!.weight, 65); // 4+ left: up 20
+  list = checkSet(list, plan.exercises, 4);
+  list = checkSet(list, plan.exercises, 3);
+  assert.equal(list[0].sets.at(-1)!.weight, 95); // 3 left: up 10
+  assert.equal(buildUpFinished(list[0]), false);
+  list = checkSet(list, plan.exercises, 2);
+  assert.equal(buildUpFinished(list[0]), true);
+  assert.equal(list[0].sets.length, 4);
+  // 95 x 5 with 2 left is about a 7-rep max
+  const tm = trainingMaxFrom1RM(estimate1RM(95, 7));
+  assert.equal(list[0].trainingMax, tm);
+  assert.deepEqual(list[1].sets.map((x) => x.weight), Array(5).fill(Math.round((tm * 0.5) / 5) * 5));
+  assert.equal(list[2].sets[0].weight, null);
+  // The easy sets on the way up don't count as hard sets
+  assert.equal(hardSets(list[0]), 2);
+
+  // Unchecking the top set keeps what was typed and can be checked again
+  const undone = updateBuildUp([{ ...list[0], sets: list[0].sets.map((x, k) => (k === 3 ? { ...x, done: false } : x)) }, ...list.slice(1)], plan.exercises, 0);
+  assert.equal(undone[0].sets.length, 4);
+  assert.equal(undone[0].sets[3].weight, 95);
+  assert.equal(undone[0].sets[3].reps, 5);
+
+  // Next time the day comes up, week 2 runs from that training max
+  const log = (d: number, ex: LoggedExercise): Session => ({ id: `u${d}`, dayId: 'ss-bench', startedAt: at(d).toISOString(), finishedAt: at(d).toISOString(), exercises: [ex] });
+  const first = log(0, list[0]);
+  const week2 = planNext([first], s, at(7)).exercises[0];
+  assert.equal(week2.waveWeek, 1);
+  assert.equal(week2.trainingMax, tm);
+  assert.equal(week2.buildUp, undefined);
+  // and the next wave goes up, even if the top set was fewer than 5 reps
+  const short = { ...list[0], sets: list[0].sets.map((x, k) => (k === 3 ? { ...x, reps: 4 } : x)) };
+  const good = (d: number, week: number, reps: number) => log(d, { exerciseId: 'barbell-bench', trainingMax: tm, waveWeek: week, sets: [{ weight: 100, reps, rir: 1, done: true }] });
+  assert.equal(planNext([log(0, short), good(7, 1, 4), good(14, 2, 2), good(21, 3, 5)], s, at(28)).exercises[0].trainingMax, tm + 5);
+});
+
+test('building up: lower body lifts take bigger jumps, and Strength Waves fills in its 5 sets of 5', () => {
+  const s = { ...withProgram('strength-waves', 'strength', 4), nextDayOverride: 'sw-squat' };
+  const plan = planNext([], s, at(0));
+  let list: LoggedExercise[] = [
+    { exerciseId: 'barbell-squat', buildUp: true, waveWeek: 0, sets: blankSets(1, 45) },
+    { exerciseId: 'barbell-squat', sets: blankSets(5) },
+  ];
+  list = checkSet(list, plan.exercises, 4);
+  assert.equal(list[0].sets.at(-1)!.weight, 85);
+  list = checkSet(list, plan.exercises, 1);
+  assert.equal(list[1].sets[0].weight, Math.round((list[0].trainingMax! * 0.65) / 5) * 5);
+});
+
+test('building up is skipped with a typed max or a history, but not after easy partner sets', () => {
+  const s = withProgram('strength-size', 'strength', 4);
+  const bench = (dayId: string): Session => ({
+    id: 'x',
+    dayId,
+    startedAt: at(0).toISOString(),
+    finishedAt: at(0).toISOString(),
+    exercises: [{ exerciseId: 'barbell-bench', sets: [{ weight: 100, reps: 10, rir: 3, done: true }] }],
+  });
+  const typed = { ...s, nextDayOverride: 'ss-bench', trainingMaxes: { 'barbell-bench': { lb: 200, setAt: at(-1).toISOString() } } };
+  assert.equal(planNext([], typed, at(1)).exercises[0].buildUp, undefined);
+  assert.equal(planNext([bench('push-a')], { ...s, nextDayOverride: 'ss-bench' }, at(1)).exercises[0].buildUp, undefined);
+  const waves = { ...withProgram('strength-waves', 'strength', 4), programVariant: 'paired', nextDayOverride: 'swp-bench' };
+  assert.equal(planNext([bench('swp-press')], waves, at(1)).exercises[0].buildUp, true);
 });

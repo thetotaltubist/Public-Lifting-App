@@ -5,7 +5,8 @@ import { suggest, Suggestion } from './progression';
 import { estimateMinutes } from './rest';
 import { DAY_MS, addCredit, creditFor, rollingVolume, targetFor } from './volume';
 import { DayTemplate, Goal, Muscle, Session, Settings } from './types';
-import { LIGHT_WEEK, PlannedSet, planWave } from './wave';
+import { AFTER_BUILD_UP_WHY, BUILD_UP_REPS, BUILD_UP_SETS, BUILD_UP_WHY, buildUpStart, canBuildUp } from './buildup';
+import { LIGHT_WEEK, PlannedSet, planWave, VOLUME_PERCENT, WAVE } from './wave';
 
 // ------------------------------------------------------------------
 // Builds the next workout.
@@ -59,6 +60,8 @@ export type PlannedExercise = {
   setPlan?: PlannedSet[]; // weight and reps for each set, when they differ (Strength + Size, Strength Waves)
   trainingMax?: number; // lb, Strength + Size main lifts
   waveWeek?: number;
+  buildUp?: boolean; // no max yet: sets of 5 going up to a top set (buildup.ts). sets is a guess
+  fromMax?: number; // the share of the lift's training max these sets use, filled in after building up
 };
 
 export type Plan = {
@@ -278,6 +281,21 @@ export function planNext(sessions: Session[], settings: Settings, now = new Date
     if (s.wave) {
       const w = planWave(s.wave, s.exerciseId, template.id, all, settings, deload);
       const reps = w.sets.map((x) => x.reps);
+      const building = w.trainingMax == null && w.week !== LIGHT_WEEK && s.wave !== 'paired' && canBuildUp(s.exerciseId);
+      if (building && s.wave === 'main') {
+        return {
+          exerciseId: s.exerciseId,
+          templateExerciseId: s.templateExerciseId,
+          sets: BUILD_UP_SETS,
+          catchUpSets: 0,
+          repMin: BUILD_UP_REPS,
+          repMax: BUILD_UP_REPS,
+          rirTarget: '1-2',
+          suggestion: { weight: buildUpStart(s.exerciseId), targetReps: BUILD_UP_REPS, why: BUILD_UP_WHY, swapSuggested: false, stalled: false },
+          waveWeek: w.week,
+          buildUp: true,
+        };
+      }
       return {
         exerciseId: s.exerciseId,
         templateExerciseId: s.templateExerciseId,
@@ -286,9 +304,10 @@ export function planNext(sessions: Session[], settings: Settings, now = new Date
         repMin: Math.min(...reps, 99),
         repMax: Math.max(...reps, 0),
         rirTarget: w.week === LIGHT_WEEK ? '3-4' : s.wave === 'main' ? '1-2' : '2-3',
-        suggestion: { weight: w.sets[0]?.weight ?? null, targetReps: reps[0] ?? 0, why: w.why, swapSuggested: false, stalled: false },
+        suggestion: { weight: w.sets[0]?.weight ?? null, targetReps: reps[0] ?? 0, why: building ? AFTER_BUILD_UP_WHY : w.why, swapSuggested: false, stalled: false },
         setPlan: w.sets,
         ...(s.wave === 'main' ? { trainingMax: w.trainingMax ?? undefined, waveWeek: w.week } : {}),
+        ...(building ? { fromMax: s.wave === 'fsl' ? WAVE[w.week][0].percent : VOLUME_PERCENT[w.week] } : {}),
       };
     }
     const e = withGoalReps(s.exerciseId, goal, s.reps);

@@ -9,6 +9,7 @@ import WarmUps from '../components/WarmUps';
 import { Badge, Button, Card, Chip, Muted, styles } from '../components/ui';
 import { alternativesFor, exercise, painAreasFor } from '../engine/exercises';
 import { goalFor, withGoalReps } from '../engine/programs';
+import { BUILD_UP_REPS, buildUpFinished, buildUpStart, canBuildUp, isTopSet, updateBuildUp } from '../engine/buildup';
 import { PlannedExercise } from '../engine/plan';
 import { suggest } from '../engine/progression';
 import { estimateMinutes, restReason, restSeconds } from '../engine/rest';
@@ -30,6 +31,7 @@ import {
 import { colors } from '../theme';
 
 const RIR_CHOICES = [0, 1, 2, 3, 4];
+const EASY_REST = 90; // seconds, after an easy build-up set
 
 // The reps to aim for on one set: its own when the plan has one per set
 function repHint(planned: PlannedExercise | undefined, set: number) {
@@ -115,6 +117,7 @@ export default function WorkoutScreen() {
   // Reps for this block's goal. The plan's own range wins while it's the
   // same exercise (5x5 keeps 5 reps); a swap mid-workout uses the goal's.
   function liftFor(i: number, id: string) {
+    if (active!.exercises[i]?.buildUp) return { ...exercise(id), repMin: BUILD_UP_REPS, repMax: BUILD_UP_REPS };
     const p = active!.plan.exercises[i];
     if (p && p.exerciseId === id && p.repMin != null && p.repMax != null) return { ...exercise(id), repMin: p.repMin, repMax: p.repMax };
     return withGoalReps(id, goal);
@@ -139,7 +142,28 @@ export default function WorkoutScreen() {
   }
 
   function changeSet(i: number, j: number, change: Partial<LoggedSet>) {
-    changeExercise(i, (ex) => ({ ...ex, sets: ex.sets.map((s, k) => (k === j ? { ...s, ...change } : s)) }));
+    setActive((a) => {
+      if (!a) return a;
+      const exercises = a.exercises.map((ex, k) => (k === i ? { ...ex, sets: ex.sets.map((s, n) => (n === j ? { ...s, ...change } : s)) } : ex));
+      // Changing the reps left on a finished build-up set changes what comes next
+      const redo = exercises[i].buildUp && exercises[i].sets[j]?.done;
+      return { ...a, exercises: redo ? updateBuildUp(exercises, a.plan.exercises, i) : exercises };
+    });
+  }
+
+  // Easy build-up sets are light, so they don't need a heavy lift's rest
+  function restAfter(i: number, rir: number | null): Rest {
+    const ex = active!.exercises[i];
+    const e = liftFor(i, ex.exerciseId);
+    const stuck = isStalled(i, ex.exerciseId);
+    const full = restSeconds(e, rir, active!.deload, goal, stuck, settings!.rest);
+    const easy = !!ex.buildUp && (rir ?? 0) >= 4;
+    const seconds = easy ? Math.min(full, EASY_REST) : full;
+    return {
+      endAt: Date.now() + seconds * 1000,
+      total: seconds,
+      reason: easy ? 'Easy set on the way up: short rest' : restReason(e, rir, active!.deload, goal, stuck, settings!.rest),
+    };
   }
 
   // fill: values to save with the set as it's checked off (Focus mode
@@ -151,8 +175,12 @@ export default function WorkoutScreen() {
       Alert.alert('Add weight and reps', 'Fill in the weight and reps before checking off the set.');
       return;
     }
+    if (!set.done && ex.buildUp && set.rir == null) {
+      Alert.alert('How many reps were left?', 'Tap how many more you could have done. The app picks your next weight from it.');
+      return;
+    }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    changeExercise(i, (e) => ({
+    const check = (e: LoggedExercise): LoggedExercise => ({
       ...e,
       sets: e.sets.map((s, k) => {
         if (k === j) return { ...s, ...fill, done: !s.done };
@@ -160,12 +188,15 @@ export default function WorkoutScreen() {
         if (k === j + 1 && !s.done && !set.done && s.weight == null) return { ...s, weight: set.weight };
         return s;
       }),
-    }));
+    });
+    setActive((a) => (a ? { ...a, exercises: updateBuildUp(a.exercises.map((x, k) => (k === i ? check(x) : x)), a.plan.exercises, i) } : a));
     if (set.done) return;
 
     // Start the rest timer for whatever comes next
     const e = liftFor(i, ex.exerciseId);
-    const nextSet = ex.sets.findIndex((s, k) => k !== j && !s.done);
+    const open = ex.sets.findIndex((s, k) => k !== j && !s.done);
+    // Building up adds the next set as this one is checked off
+    const nextSet = open < 0 && ex.buildUp && !isTopSet(set) ? ex.sets.length : open;
     const nextExercise = active!.exercises.find((x, k) => k > i && x.sets.some((s) => !s.done));
     const next =
       nextSet >= 0 ? `${e.name}, set ${nextSet + 1}` : nextExercise ? `Next up: ${exercise(nextExercise.exerciseId).name}` : null;
@@ -173,10 +204,9 @@ export default function WorkoutScreen() {
       stopRest();
       return;
     }
-    const stuck = isStalled(i, ex.exerciseId);
-    const seconds = restSeconds(e, set.rir, active!.deload, goal, stuck, settings!.rest);
-    setRest({ endAt: Date.now() + seconds * 1000, total: seconds, reason: restReason(e, set.rir, active!.deload, goal, stuck, settings!.rest) });
-    scheduleRestAlert(seconds, next);
+    const r = restAfter(i, set.rir);
+    setRest(r);
+    scheduleRestAlert(r.total, next);
   }
 
   function stopRest() {
@@ -201,11 +231,9 @@ export default function WorkoutScreen() {
       scheduleRestAlert((rest.endAt - Date.now()) / 1000, next);
       return;
     }
-    const e = liftFor(i, ex.exerciseId);
-    const stuck = isStalled(i, ex.exerciseId);
-    const seconds = restSeconds(e, last.rir, active!.deload, goal, stuck, settings!.rest);
-    setRest({ endAt: Date.now() + seconds * 1000, total: seconds, reason: restReason(e, last.rir, active!.deload, goal, stuck, settings!.rest) });
-    scheduleRestAlert(seconds, next);
+    const r = restAfter(i, last.rir);
+    setRest(r);
+    scheduleRestAlert(r.total, next);
   }
 
   function removeSet(i: number) {
@@ -222,16 +250,25 @@ export default function WorkoutScreen() {
         onPress: () => {
           const s = suggest(o.id, sessions, { comeback: active!.plan.comeback, deload: active!.deload, goal });
           const apply = () =>
-            changeExercise(i, (e) => ({
-              ...e,
-              exerciseId: o.id,
-              // A training max belongs to the lift it was set on
-              trainingMax: undefined,
-              waveWeek: undefined,
-              pain: null,
-              painArea: null,
-              sets: e.sets.map(() => ({ weight: s.weight, reps: null, rir: null, done: false })),
-            }));
+            changeExercise(i, (e) => {
+              // Still building up if the new lift is new to you too
+              const buildUp = !!e.buildUp && s.weight == null && canBuildUp(o.id);
+              const count = e.buildUp && !buildUp ? 3 : e.sets.length;
+              const blank = { reps: null, rir: null, done: false };
+              return {
+                ...e,
+                exerciseId: o.id,
+                // A training max belongs to the lift it was set on
+                trainingMax: undefined,
+                waveWeek: buildUp ? e.waveWeek : undefined,
+                buildUp: buildUp || undefined,
+                pain: null,
+                painArea: null,
+                sets: buildUp
+                  ? [{ weight: buildUpStart(o.id), ...blank }]
+                  : Array.from({ length: count }, () => ({ weight: s.weight, ...blank })),
+              };
+            });
           Alert.alert(`Use ${o.name}`, 'Just for today, or every time this slot comes up?', [
             { text: 'Just today', onPress: apply },
             {
@@ -319,7 +356,8 @@ export default function WorkoutScreen() {
     ? warmUpsForDay(
         active.exercises.map((ex) => ({
           exerciseId: ex.exerciseId,
-          firstWeight: ex.sets[0]?.weight ?? null,
+          // Building up is its own warm-up
+          firstWeight: ex.buildUp ? null : (ex.sets[0]?.weight ?? null),
           trainingMax: ex.trainingMax,
           waveWeek: ex.waveWeek,
         }))
@@ -383,7 +421,9 @@ export default function WorkoutScreen() {
               <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4, marginBottom: 10 }}>
                 <Muted>
                   {e.repMin === e.repMax ? e.repMin : `${e.repMin}-${e.repMax}`} reps · {planned?.rirTarget ?? '1-2'} in reserve
-                  {planned?.setPlan?.some((x) => x.asMany)
+                  {ex.buildUp
+                    ? ' at the top'
+                    : planned?.setPlan?.some((x) => x.asMany)
                     ? ' · last set: as many as you can'
                     : planned?.suggestion.targetReps
                       ? ` · aim ${planned.suggestion.targetReps}+`
@@ -395,6 +435,15 @@ export default function WorkoutScreen() {
                   </View>
                 )}
               </View>
+              {ex.buildUp && (
+                <Text style={[styles.body, { marginBottom: 10 }]}>
+                  {buildUpFinished(ex) && ex.trainingMax != null
+                    ? `That's your top set. Your training max is ${toDisplay(ex.trainingMax, unit)} ${unit}, and the app works out the rest from it.`
+                    : ex.sets[0]?.weight == null
+                      ? 'Start light and do 5. Tap how many reps you had left, and the app picks the next weight. Stop when you have 1 or 2 left.'
+                      : 'Do 5, then tap how many reps you had left. The app picks the next weight. Stop when you have 1 or 2 left. If you know this is too light, start heavier.'}
+                </Text>
+              )}
               {e.tip && <Muted style={{ marginBottom: 10, fontStyle: 'italic' }}>{e.tip}</Muted>}
               <WarmUps sets={warmUps[i] ?? []} done={ex.warmUpsDone ?? []} unit={unit} onToggle={(k) => toggleWarmUp(i, k)} />
 
@@ -452,10 +501,12 @@ export default function WorkoutScreen() {
                 </View>
               ))}
               <View style={{ flexDirection: 'row', marginTop: 2 }}>
-                <Pressable onPress={() => addSet(i)} hitSlop={6} style={{ marginRight: 20 }}>
-                  <Text style={{ color: colors.accent, fontWeight: '600' }}>+ Add set</Text>
-                </Pressable>
-                {ex.sets.length > 1 && (
+                {(!ex.buildUp || buildUpFinished(ex)) && (
+                  <Pressable onPress={() => addSet(i)} hitSlop={6} style={{ marginRight: 20 }}>
+                    <Text style={{ color: colors.accent, fontWeight: '600' }}>+ Add set</Text>
+                  </Pressable>
+                )}
+                {ex.sets.length > 1 && !ex.buildUp && (
                   <Pressable onPress={() => removeSet(i)} hitSlop={6}>
                     <Text style={{ color: colors.muted, fontWeight: '600' }}>Remove set</Text>
                   </Pressable>

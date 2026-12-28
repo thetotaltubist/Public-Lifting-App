@@ -69,7 +69,9 @@ export default function NextScreen() {
         pain: null,
         painArea: null,
         ...(e.waveWeek != null ? { trainingMax: e.trainingMax, waveWeek: e.waveWeek } : {}),
-        sets: Array.from({ length: e.sets }, (_, k) => ({ weight: e.setPlan?.[k]?.weight ?? e.suggestion.weight, reps: null, rir: null, done: false })),
+        ...(e.buildUp ? { buildUp: true } : {}),
+        // Building up starts with one set; the rest are added as you go
+        sets: Array.from({ length: e.buildUp ? 1 : e.sets }, (_, k) => ({ weight: e.setPlan?.[k]?.weight ?? e.suggestion.weight, reps: null, rir: null, done: false })),
       })),
     });
     router.push('/workout');
@@ -79,6 +81,10 @@ export default function NextScreen() {
     await updateSettings({ nextDayOverride: id });
     setChoosing(false);
     refresh();
+  }
+
+  async function buildUp() {
+    setSettings(await updateSettings({ buildUp: true }));
   }
 
   async function startDeload() {
@@ -130,17 +136,21 @@ export default function NextScreen() {
         )}
 
         {lifts.length > 0 &&
-          (missingMax ? (
+          (missingMax && !settings.buildUp ? (
             <Card style={{ borderWidth: 2, borderColor: colors.gold }}>
               <Text style={styles.h2}>Set your training maxes</Text>
               <Muted style={{ marginVertical: 8 }}>
-                Enter a 1 rep max or a training max for each main lift, and the app works out every set of the 4-week cycle.
+                Enter a 1 rep max or a training max for each main lift, and the app works out every set of the 4-week cycle. Don&apos;t
+                know them? Your first workout for each lift builds you up to a starting weight.
               </Muted>
-              <Button title="Enter training maxes" onPress={() => router.push('/training-max')} />
+              <View style={{ gap: 8 }}>
+                <Button title="Enter training maxes" onPress={() => router.push('/training-max')} />
+                <Button title="I don't know my max" kind="plain" onPress={buildUp} />
+              </View>
             </Card>
           ) : (
             <Text style={{ color: colors.accent, fontWeight: '700', marginBottom: 14 }} onPress={() => router.push('/training-max')}>
-              Training maxes and full cycle ›
+              {missingMax ? 'Building up to your maxes. Enter one instead ›' : 'Training maxes and full cycle ›'}
             </Text>
           ))}
 
@@ -193,10 +203,12 @@ export default function NextScreen() {
                 {e.catchUpSets > 0 && <Badge tone="gold" label={`+${e.catchUpSets} catch-up`} />}
               </View>
               <Text style={[styles.body, { marginTop: 4 }]}>
-                {e.setPlan && e.setPlan.some((x) => x.weight !== w || x.reps !== e.setPlan![0].reps || x.asMany)
+                {e.buildUp
+                  ? `Sets of ${e.repMin}, adding weight each time`
+                  : e.setPlan && e.setPlan.some((x) => x.weight !== w || x.reps !== e.setPlan![0].reps || x.asMany)
                   ? setList(e.setPlan, settings.unit)
                   : `${e.sets} × ${reps(e.repMin ?? ex.repMin, e.repMax ?? ex.repMax)}${w != null ? ` @ ${toDisplay(w, settings.unit)} ${settings.unit}` : ''}`}{' '}
-                · {e.rirTarget} RIR
+                · {e.buildUp ? `stop at ${e.rirTarget}` : e.rirTarget} RIR
               </Text>
               {(warmUps[i]?.length ?? 0) > 0 && (
                 <Muted style={{ marginTop: 4 }}>
