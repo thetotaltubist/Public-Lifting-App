@@ -63,7 +63,7 @@ export default function TrainingMaxScreen() {
   const setLine = (sets: PlannedSet[]) => sets.map((x) => `${x.reps}${x.asMany ? '+' : ''} × ${show(x.weight)}`).join('   ');
 
   return (
-    <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Muted style={{ marginBottom: 14 }}>
         Enter a number for each main lift and the app works out every set of the 4-week cycle. Your training max is 90% of your 1 rep max, so
         the heavy sets start a little easy. After each cycle it goes up on its own when your last sets make their reps.
