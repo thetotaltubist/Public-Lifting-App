@@ -1,5 +1,5 @@
 import { estimate1RM } from './oneRm';
-import { day, exercise } from './exercises';
+import { ALL_DAYS, day, exercise } from './exercises';
 import { programFor } from './programs';
 import { roundTo } from './progression';
 import { Session, Settings } from './types';
@@ -29,7 +29,8 @@ import { Session, Settings } from './types';
 //
 // You can type in a 1 rep max or a training max for each main lift
 // (Training maxes screen). That number is the start, and the wave
-// progresses from the sets you log after it.
+// progresses from the sets you log after it. Without one, and with no
+// history of the lift, the first workout builds up to it (buildup.ts).
 // ------------------------------------------------------------------
 
 export type WaveRole = 'main' | 'volume' | 'fsl' | 'paired';
@@ -119,7 +120,7 @@ export function waveWeek(dayId: string, sessions: Session[], settings: Settings,
   return done % WAVE.length;
 }
 
-type MainEntry = { trainingMax: number; week: number; sets: { weight: number; reps: number }[] };
+type MainEntry = { trainingMax: number; week: number; buildUp?: boolean; sets: { weight: number; reps: number }[] };
 
 // Main-lift entries logged with a training max, newest first. Entries
 // from before a training max you typed in are left out.
@@ -130,7 +131,7 @@ function mainHistory(exerciseId: string, sessions: Session[], since = ''): MainE
     for (const ex of s.exercises) {
       if (ex.exerciseId !== exerciseId || ex.trainingMax == null || ex.waveWeek == null) continue;
       const sets = ex.sets.filter((x) => x.done && x.weight != null && (x.reps ?? 0) > 0) as { weight: number; reps: number }[];
-      if (sets.length) out.push({ date: s.finishedAt, trainingMax: ex.trainingMax, week: ex.waveWeek, sets });
+      if (sets.length) out.push({ date: s.finishedAt, trainingMax: ex.trainingMax, week: ex.waveWeek, buildUp: ex.buildUp, sets });
     }
   }
   return out.sort((a, b) => b.date.localeCompare(a.date));
@@ -138,8 +139,14 @@ function mainHistory(exerciseId: string, sessions: Session[], since = ''): MainE
 
 // Best estimated 1 rep max from the last few times you did this lift.
 // Sets past 10 reps are left out, since the estimate gets loose there.
-function recentBest(exerciseId: string, sessions: Session[]) {
+// skipPaired leaves out 5 sets of 10 done as a partner lift: those are easy on
+// purpose, so they'd set a main lift's first training max far too low.
+function recentBest(exerciseId: string, sessions: Session[], skipPaired?: Settings) {
+  const paired = (dayId: string) =>
+    !!skipPaired &&
+    ALL_DAYS.some((d) => d.id === dayId && d.exercises.some((x) => x.wave === 'paired' && (skipPaired.swaps[x.exerciseId] ?? x.exerciseId) === exerciseId));
   const dated = sessions
+    .filter((s) => !paired(s.dayId))
     .flatMap((s) => s.exercises.filter((e) => e.exerciseId === exerciseId).map((e) => ({ date: s.finishedAt, e })))
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 3);
@@ -152,9 +159,10 @@ function recentBest(exerciseId: string, sessions: Session[]) {
   return best;
 }
 
-// Did the last heavy set make its reps? Light weeks don't count.
+// Did the last heavy set make its reps? Light weeks don't count, and
+// neither does building up on day one.
 function madeReps(entry: MainEntry) {
-  if (entry.week === LIGHT_WEEK) return true;
+  if (entry.week === LIGHT_WEEK || entry.buildUp) return true;
   const target = WAVE[entry.week][2];
   const top = Math.max(...entry.sets.map((s) => s.weight));
   const topSet = entry.sets.filter((s) => s.weight === top);
@@ -165,14 +173,15 @@ export function trainingMaxFor(
   exerciseId: string,
   sessions: Session[],
   week: number,
-  settings?: Settings
+  settings?: Settings,
+  role: 'main' | 'paired' = 'main'
 ): { trainingMax: number | null; note: string } {
   const typed = settings?.trainingMaxes?.[exerciseId];
   const history = mainHistory(exerciseId, sessions, typed?.setAt);
   const step = trainingMaxStep(exerciseId);
   if (!history.length && typed) return { trainingMax: typed.lb, note: `Training max ${typed.lb} lb, the one you entered.` };
   if (!history.length) {
-    const best = recentBest(exerciseId, sessions);
+    const best = recentBest(exerciseId, sessions, role === 'main' ? settings : undefined);
     if (!best) return { trainingMax: null, note: '' };
     const tm = roundTo(best * TRAINING_MAX, 5);
     return { trainingMax: tm, note: `Your training max is ${tm} lb: 90% of your estimated 1 rep max of about ${Math.round(best)} lb.` };
@@ -198,7 +207,7 @@ export function planWave(role: WaveRole, exerciseId: string, dayId: string, sess
   if (role === 'paired') {
     // 5 sets of 10 of a partner lift, from that lift's own training max
     if (week === LIGHT_WEEK) return { week, trainingMax: null, sets: [], why: '' };
-    const { trainingMax } = trainingMaxFor(exerciseId, sessions, 1, settings);
+    const { trainingMax } = trainingMaxFor(exerciseId, sessions, 1, settings, 'paired');
     const p = VOLUME_PERCENT[week];
     const weight = trainingMax == null ? null : roundTo(trainingMax * p, 5);
     return {

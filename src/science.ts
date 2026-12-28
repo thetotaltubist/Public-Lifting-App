@@ -102,6 +102,13 @@ export const SCIENCE: { title: string; body: string; strength: 'Strong' | 'Moder
       'Strength Waves uses the same 4-week wave and training max as Strength + Size, but follows the heavy sets with 5 sets of 5 at the first heavy set\'s weight instead of 5 sets of 10. That is fewer weekly sets, which still builds strength well, since strength levels off with fewer sets than size does, so it suits a busy week or a cut. Or you can pick 5 sets of 10 of a partner lift instead (bench after press, squat after deadlift, and the other way round) at 50-60% of that lift\'s training max, which adds the weekly volume that builds muscle, the same idea as Strength + Size. You can enter a 1 rep max or a training max for each lift. A typed 1 rep max becomes a training max of 90% of it, so the heavy sets start a little easy and the last set has room for extra reps. From then on the training max moves with the sets you log, the same way as Strength + Size.',
   },
   {
+    title: 'Building up when you don\'t know your max',
+    strength: 'Moderate',
+    body:
+      'Strength + Size and Strength Waves can start without a 1 rep max. The first time you do a main lift, you do sets of 5 that start light and say how many more reps you had left after each one. The app adds weight until you have 1 or 2 left, then estimates your max from the reps you did plus the reps you had left. People are not perfect at judging this. On average they had about 1 more rep in them than they thought, so your starting weights lean a little light, which is the safer side to miss on. The training max then goes up as you complete each wave. The size of the jumps between sets is a practical choice, not something studies have tested. Sets with 4 or more reps left are treated as warm-ups and don\'t count toward your weekly sets.',
+    pmids: ['34542869'],
+  },
+  {
     title: 'Warm-up sets',
     strength: 'Moderate',
     body:
@@ -164,6 +171,7 @@ export const PMID_LABELS: Record<string, string> = {
   '37730925': 'Bell 2023: coaches\' consensus on deloading',
   '26605807': 'Schoenfeld 2016: longer rest, more strength and muscle',
   '29422383': 'Knowles 2018: poor sleep and muscle strength (review)',
+  '34542869': 'Halperin 2022: how well people judge reps left (meta-analysis)',
   '34623696': 'Murphy & Koehler 2022: a calorie deficit and training gains (meta-analysis)',
 };
 
@@ -195,6 +203,7 @@ export const REFERENCES = [
   'Grgic J, Schoenfeld BJ, Orazem J, Sabol F. Effects of resistance training performed to repetition failure or non-failure on muscular strength and hypertrophy: a systematic review and meta-analysis. J Sport Health Sci. 2022;11(2):202-211.',
   'Campos GER, Luecke TJ, Wendeln HK, et al. Muscular adaptations in response to three different resistance-training regimens: specificity of repetition maximum training zones. Eur J Appl Physiol. 2002;88(1-2):50-60.',
   'de Salles BF, Simão R, Miranda F, et al. Rest interval between sets in strength training. Sports Med. 2009;39(9):765-777.',
+  'Halperin I, Malleron T, Har-Nir I, et al. Accuracy in predicting repetitions to task failure in resistance exercise: a scoping review and exploratory meta-analysis. Sports Med. 2022;52(2):377-390.',
   'LeSuer DA, McCormick JH, Mayhew JL, Wasserstein RL, Arnold MD. The accuracy of prediction equations for estimating 1-RM performance in the bench press, squat, and deadlift. J Strength Cond Res. 1997;11(4):211-213.',
   'Morton RW, Murphy KT, McKellar SR, et al. A systematic review, meta-analysis and meta-regression of the effect of protein supplementation on resistance training-induced gains in muscle mass and strength. Br J Sports Med. 2018;52(6):376-384.',
 ];

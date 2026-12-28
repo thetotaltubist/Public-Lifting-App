@@ -6,6 +6,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { MUSCLE_NAMES } from '../engine/exercises';
 import { formatClock } from '../engine/rest';
 import { Exercise, LoggedExercise, LoggedSet, Session, Settings } from '../engine/types';
+import { buildUpFinished, isTopSet } from '../engine/buildup';
 import { PlannedExercise } from '../engine/plan';
 import { fromDisplay, toDisplay } from '../storage';
 import { colors } from '../theme';
@@ -120,13 +121,18 @@ export default function FocusWorkout(p: Props) {
     />
   );
 
+  // Building up picks the next weight from the reps you had left
+  const needsRir = !!ex.buildUp && set?.rir == null;
+
   function done() {
     if (j < 0 || !set) return;
-    if (set.weight == null) return;
+    if (set.weight == null || needsRir) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     p.completeSet(i, j, { reps });
     setLastLogged({ i, j });
-    // Last set of this exercise: move on to the next one with sets left
+    // Last set of this exercise: move on to the next one with sets left.
+    // Building up adds another set until you reach your top one.
+    if (ex.buildUp && !isTopSet(set)) return;
     if (ex.sets.every((s, k) => k === j || s.done)) {
       const next = exercises.findIndex((x, k) => k > i && firstOpen(x) >= 0);
       if (next >= 0) setIndex(next);
@@ -163,6 +169,11 @@ export default function FocusWorkout(p: Props) {
             Set {lastLogged.j + 1} logged · {loggedSet.weight != null ? `${toDisplay(loggedSet.weight, unit)} ${unit} × ` : ''}
             {loggedSet.reps} ✓
           </Text>
+          {buildUpFinished(logged) && logged.trainingMax != null && (
+            <Text style={{ color: colors.text, fontSize: 16, marginTop: 10, textAlign: 'center' }}>
+              That&apos;s your top set. Your training max is {toDisplay(logged.trainingMax, unit)} {unit}, and the app works out the rest from it.
+            </Text>
+          )}
           <RestRing rest={p.rest} onDone={p.stopRest} />
           {finishedExercise && settings.painCheck !== false && (
             <PainCheck
@@ -246,7 +257,7 @@ export default function FocusWorkout(p: Props) {
           {set ? (
             <View style={[card, { marginTop: 22, paddingVertical: 20, paddingHorizontal: 16 }]}>
               <Text style={{ color: colors.muted, fontSize: 15, fontWeight: '700', textAlign: 'center' }}>
-                Set {j + 1} of {ex.sets.length} · aim for {e.repMin === e.repMax ? e.repMin : `${e.repMin}–${e.repMax}`} reps
+                {ex.buildUp ? `Build-up set ${j + 1}` : `Set ${j + 1} of ${ex.sets.length}`} · aim for {e.repMin === e.repMax ? e.repMin : `${e.repMin}–${e.repMax}`} reps
               </Text>
               <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: 10 }}>
                 <BigNumber
@@ -296,8 +307,10 @@ export default function FocusWorkout(p: Props) {
 
           {set && (
             <View style={{ alignItems: 'center', marginTop: 18 }}>
-              <Text style={{ color: colors.muted, fontSize: 14, marginBottom: 8 }}>
-                Reps left in the tank (aim {plan?.rirTarget ?? '1-2'}). Optional.
+              <Text style={{ color: colors.muted, fontSize: 14, marginBottom: 8, textAlign: 'center' }}>
+                {ex.buildUp
+                  ? 'How many more could you have done? The app picks your next weight from this, and you stop at 1 or 2.'
+                  : `Reps left in the tank (aim ${plan?.rirTarget ?? '1-2'}). Optional.`}
               </Text>
               <View style={{ flexDirection: 'row', gap: 6 }}>
                 {RIR_CHOICES.map((r) => (
@@ -321,7 +334,10 @@ export default function FocusWorkout(p: Props) {
         </ScrollView>
         <View style={{ paddingHorizontal: 22, paddingBottom: 8 }}>
           {set ? (
-            <BigButton label={set.weight == null ? 'Enter a weight first' : '✓  Done with set'} onPress={done} disabled={set.weight == null} />
+            <BigButton label={set.weight == null ? 'Enter a weight first' : needsRir ? 'Tap your reps left first' : '✓  Done with set'}
+              onPress={done}
+              disabled={set.weight == null || needsRir}
+            />
           ) : (
             <BigButton label="Next exercise ›" onPress={() => setIndex(nextOpen >= 0 ? nextOpen : i)} />
           )}
